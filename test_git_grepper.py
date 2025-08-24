@@ -4,7 +4,7 @@
 import pytest
 from unittest.mock import Mock, patch, MagicMock
 import subprocess
-from main import GitGrepper, main
+from main import GitGrepper, main, Colors, MatchInfo
 
 
 class TestGitGrepper:
@@ -171,12 +171,12 @@ class TestMainFunction:
         with patch('sys.argv', test_args):
             with patch('main.GitGrepper') as MockGrepper:
                 mock_instance = MockGrepper.return_value
-                mock_instance.search_branches.return_value = ['feature/test']
+                mock_instance.search_and_display_branches.return_value = ['feature/test']
                 
                 with patch('builtins.print') as mock_print:
                     main()
                     
-                mock_instance.search_branches.assert_called_once_with('search_string', 'branch_pattern')
+                mock_instance.search_and_display_branches.assert_called_once_with('search_string', 'branch_pattern', False)
                 mock_print.assert_called()
     
     def test_search_branches_with_progress_output(self):
@@ -195,6 +195,127 @@ class TestMainFunction:
                                 mock_print.assert_any_call("Found 2 branches matching pattern 'feature/.*'")
                                 mock_print.assert_any_call("Searching branches...")
     
+    def test_highlight_pattern(self):
+        grepper = GitGrepper()
+        
+        result = grepper.highlight_pattern("This is a test string", "test")
+        expected = f"This is a {Colors.YELLOW}{Colors.BOLD}test{Colors.RESET} string"
+        assert result == expected
+    
+    def test_highlight_pattern_case_insensitive(self):
+        grepper = GitGrepper()
+        
+        result = grepper.highlight_pattern("This is a TEST string", "test")
+        expected = f"This is a {Colors.YELLOW}{Colors.BOLD}TEST{Colors.RESET} string"
+        assert result == expected
+    
+    def test_highlight_pattern_no_match(self):
+        grepper = GitGrepper()
+        
+        result = grepper.highlight_pattern("This is a string", "missing")
+        assert result == "This is a string"
+    
+    def test_format_diff_line_addition(self):
+        grepper = GitGrepper()
+        
+        result = grepper.format_diff_line("+Added line with pattern", "pattern")
+        expected = f"{Colors.GREEN}+Added line with {Colors.YELLOW}{Colors.BOLD}pattern{Colors.RESET}{Colors.GREEN}{Colors.RESET}"
+        assert result == expected
+    
+    def test_format_diff_line_deletion(self):
+        grepper = GitGrepper()
+        
+        result = grepper.format_diff_line("-Removed line with pattern", "pattern")
+        expected = f"{Colors.RED}-Removed line with {Colors.YELLOW}{Colors.BOLD}pattern{Colors.RESET}{Colors.RED}{Colors.RESET}"
+        assert result == expected
+    
+    def test_format_diff_line_hunk_header(self):
+        grepper = GitGrepper()
+        
+        result = grepper.format_diff_line("@@ -1,3 +1,4 @@", "pattern")
+        expected = f"{Colors.CYAN}@@ -1,3 +1,4 @@{Colors.RESET}"
+        assert result == expected
+    
+    def test_display_diff_with_content(self):
+        grepper = GitGrepper()
+        diff_content = "+Added line\n-Removed line"
+        
+        with patch('builtins.print') as mock_print:
+            grepper.display_diff('test-branch', diff_content, 'line')
+            
+            mock_print.assert_any_call(f"\n{Colors.BOLD}{Colors.BLUE}=== Diff for test-branch ==={Colors.RESET}")
+            assert mock_print.call_count >= 2
+    
+    def test_display_commits_with_content(self):
+        grepper = GitGrepper()
+        commit_content = "Fix bug in authentication\nAdd new feature"
+        
+        with patch('builtins.print') as mock_print:
+            grepper.display_commits('test-branch', commit_content, 'bug')
+            
+            mock_print.assert_any_call(f"\n{Colors.BOLD}{Colors.MAGENTA}=== Commit messages for test-branch ==={Colors.RESET}")
+            assert mock_print.call_count >= 2
+    
+    def test_extract_matching_lines(self):
+        grepper = GitGrepper()
+        diff_content = """diff --git a/test.py b/test.py
+index 1234567..abcdefg 100644
+--- a/test.py
++++ b/test.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("test pattern here")
+-    print("old test code")
+     return True"""
+        
+        matches = grepper.extract_matching_lines(diff_content, 'test', 'feature/branch')
+        
+        assert len(matches) == 2
+        assert matches[0].branch == 'feature/branch'
+        assert matches[0].filename == 'test.py'
+        assert matches[0].line_type == 'added'
+        assert 'test pattern here' in matches[0].line_content
+        assert matches[1].line_type == 'removed'
+        assert 'old test code' in matches[1].line_content
+    
+    def test_extract_matching_commits(self):
+        grepper = GitGrepper()
+        commit_content = "Fix test bug\nAdd new feature\nUpdate documentation"
+        
+        matches = grepper.extract_matching_commits(commit_content, 'test', 'feature/branch')
+        
+        assert len(matches) == 1
+        assert matches[0].branch == 'feature/branch'
+        assert matches[0].filename == ''
+        assert matches[0].line_type == 'commit'
+        assert matches[0].line_content == 'Fix test bug'
+    
+    def test_display_matches_summary(self):
+        grepper = GitGrepper()
+        matches = [
+            MatchInfo('feature/test', 'file1.py', 'added test line', 'added', 'test'),
+            MatchInfo('feature/test', '', 'Fix test issue', 'commit', 'test')
+        ]
+        
+        with patch('builtins.print') as mock_print:
+            grepper.display_matches_summary(matches)
+            
+            # Should print header and branch details
+            assert any("=== Match Details ===" in str(call) for call in mock_print.call_args_list)
+            assert any("feature/test:" in str(call) for call in mock_print.call_args_list)
+    
+    def test_search_and_display_branches_with_summary(self):
+        grepper = GitGrepper()
+        
+        with patch.object(grepper, 'get_matching_branches', return_value=['test-branch']):
+            with patch.object(grepper, 'get_diff_against_merge_base', return_value='diff --git a/test.py b/test.py\n+test content'):
+                with patch.object(grepper, 'get_commit_messages', return_value='commit message'):
+                    with patch.object(grepper, 'display_matches_summary') as mock_display_summary:
+                        result = grepper.search_and_display_branches('test', 'pattern', show_diffs=True, show_progress=False)
+                        
+                        assert result == ['test-branch']
+                        mock_display_summary.assert_called_once()
+    
     def test_main_with_insufficient_args(self):
         test_args = ['git-grepper']
         
@@ -202,4 +323,38 @@ class TestMainFunction:
             with patch('builtins.print') as mock_print:
                 with pytest.raises(SystemExit):
                     main()
-                mock_print.assert_called_with("Usage: git-grepper <search_string> <branch_pattern>")
+                mock_print.assert_any_call("Usage: git-grepper <search_string> <branch_pattern> [--show-diffs]")
+    
+    def test_main_with_show_diffs_flag(self):
+        test_args = ['git-grepper', 'search_string', 'branch_pattern', '--show-diffs']
+        
+        with patch('sys.argv', test_args):
+            with patch('main.GitGrepper') as MockGrepper:
+                mock_instance = MockGrepper.return_value
+                mock_instance.search_and_display_branches.return_value = ['feature/test']
+                
+                with patch('builtins.print'):
+                    main()
+                    
+                mock_instance.search_and_display_branches.assert_called_once_with('search_string', 'branch_pattern', True)
+    
+    def test_main_with_short_diffs_flag(self):
+        test_args = ['git-grepper', 'search_string', 'branch_pattern', '-d']
+        
+        with patch('sys.argv', test_args):
+            with patch('main.GitGrepper') as MockGrepper:
+                mock_instance = MockGrepper.return_value
+                mock_instance.search_and_display_branches.return_value = ['feature/test']
+                
+                with patch('builtins.print'):
+                    main()
+                    
+                mock_instance.search_and_display_branches.assert_called_once_with('search_string', 'branch_pattern', True)
+    
+    def test_colors_disable(self):
+        Colors.disable()
+        
+        assert Colors.RED == ''
+        assert Colors.GREEN == ''
+        assert Colors.BOLD == ''
+        assert Colors.RESET == ''

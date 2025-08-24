@@ -5,13 +5,15 @@ A command-line utility that searches for patterns within git diffs and commit me
 ## Usage
 
 ```bash
-python main.py <search_string> <branch_pattern>
+python main.py <search_string> <branch_pattern> [--show-diffs]
+python main.py <search_string> <branch_pattern> [-d]
 ```
 
 ### Parameters
 
 - `search_string`: The text pattern to search for within git diffs and commit messages
 - `branch_pattern`: A regex pattern to match branch names
+- `--show-diffs` or `-d`: Optional flag to display the actual diffs and commit messages with syntax highlighting
 
 ### Examples
 
@@ -45,6 +47,16 @@ Search for branches that mention bug fixes in commit messages:
 python main.py "fix bug" "feature/.*"
 ```
 
+Display the actual diffs and commit messages with highlighting:
+```bash
+python main.py "authentication" ".*" --show-diffs
+```
+
+Use the short flag to see highlighted diffs:
+```bash
+python main.py "database" "feature/.*" -d
+```
+
 ## How It Works
 
 1. **Branch Discovery**: Finds all branches (local and remote) matching the regex pattern
@@ -59,16 +71,61 @@ python main.py "fix bug" "feature/.*"
 
 ## Output
 
+### Standard Output
 When matches are found:
 ```
+Found 15 branches matching pattern 'feature/.*'
+Searching branches...
+  [1/15] Checking feature/auth-fix... ✓ MATCH
+  [2/15] Checking feature/ui-updates... -
+  [3/15] Checking feature/database... ✓ MATCH
+  ...
+
 Branches with matching diffs:
-  feature/user-authentication
-  feature/api-improvements
+  feature/auth-fix
+  feature/database
 ```
 
 When no matches are found:
 ```
 No branches found with matching diffs.
+```
+
+### With --show-diffs Flag
+When using `--show-diffs` or `-d`, you'll see a clean summary at the end showing:
+- **Filename**: Which file was changed
+- **Line content**: The specific line that matches your pattern
+- **Change type**: Whether the line was added (`+`), removed (`-`), or context (`=`)
+- **Filename matches**: When the pattern appears in filenames themselves
+- **Commit messages**: Matching commit messages
+- **Color coding**: Green for additions, red for removals, white for context, yellow for filenames
+- **Pattern highlighting**: Your search pattern highlighted in yellow within results
+
+Example with match details displayed:
+```
+Found 15 branches matching pattern 'feature/.*'
+Searching branches...
+  [1/15] Checking feature/auth-fix... ✓ MATCH
+  [2/15] Checking feature/ui-updates... -
+  ...
+
+Branches with matching diffs:
+  feature/auth-fix
+  feature/database
+
+=== Match Details ===
+
+feature/auth-fix:
+  + auth.py: if not username or not password:
+  + auth.py: raise ValueError("Username and password required")  
+  = auth.py: # existing context line with pattern
+  [commit] Add authentication validation
+
+feature/database:
+  + models.py: class User(db.Model):
+  - config.py: DATABASE_URL = "old_url"
+  [file] Filename contains pattern: duplicate_handler.py
+  [commit] Update database configuration
 ```
 
 ## Installation & Setup

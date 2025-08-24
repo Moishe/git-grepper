@@ -149,3 +149,33 @@ class TestGitGrepperE2E:
         assert 'Found 4 branches matching pattern' in result.stdout
         # Should show exactly one match
         assert result.stdout.count('✓ MATCH') == 1
+    
+    def test_e2e_with_show_diffs_flag(self, temp_git_repo_with_main):
+        main_py_path = Path(__file__).parent / "main.py"
+        
+        result = subprocess.run([
+            sys.executable, str(main_py_path),
+            'target_string_here', r'feature/.*', '--show-diffs'
+        ], cwd=temp_git_repo_with_main, capture_output=True, text=True)
+        
+        assert result.returncode == 0
+        assert 'feature/search-target' in result.stdout
+        assert 'feature/commit-target' in result.stdout
+        assert 'Branches with matching diffs:' in result.stdout
+        # Should show match details summary when --show-diffs is used
+        assert '=== Match Details ===' in result.stdout
+    
+    def test_e2e_with_short_diffs_flag(self, temp_git_repo_with_main):
+        main_py_path = Path(__file__).parent / "main.py"
+        
+        result = subprocess.run([
+            sys.executable, str(main_py_path),
+            'target_string_here', r'feature/.*', '-d'
+        ], cwd=temp_git_repo_with_main, capture_output=True, text=True)
+        
+        assert result.returncode == 0
+        assert 'feature/search-target' in result.stdout
+        assert 'feature/commit-target' in result.stdout
+        assert 'Branches with matching diffs:' in result.stdout
+        # Should show match details summary when -d is used
+        assert '=== Match Details ===' in result.stdout

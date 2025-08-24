@@ -7,7 +7,8 @@ import tempfile
 import os
 import shutil
 from pathlib import Path
-from main import GitGrepper
+from unittest.mock import patch
+from main import GitGrepper, Colors, MatchInfo
 
 
 class TestGitGrepperIntegration:
@@ -131,3 +132,39 @@ class TestGitGrepperIntegration:
         commits = grepper.get_commit_messages('nonexistent-branch')
         
         assert commits == ""
+    
+    def test_extract_matching_lines_integration(self, temp_git_repo):
+        grepper = GitGrepper(temp_git_repo)
+        
+        diff = grepper.get_diff_against_merge_base('feature/test-branch')
+        matches = grepper.extract_matching_lines(diff, 'feature', 'feature/test-branch')
+        
+        # Should find at least one match in the diff
+        assert len(matches) > 0
+        assert all(match.branch == 'feature/test-branch' for match in matches)
+        assert all('feature' in match.line_content.lower() for match in matches)
+    
+    def test_search_and_display_branches_with_summary_integration(self, temp_git_repo):
+        grepper = GitGrepper(temp_git_repo)
+        
+        with patch('builtins.print') as mock_print:
+            results = grepper.search_and_display_branches('feature', r'feature/.*', show_diffs=True, show_progress=False)
+            
+            assert 'feature/test-branch' in results
+            assert 'feature/another-branch' in results
+            # Should have printed match details summary
+            assert any("=== Match Details ===" in str(call) for call in mock_print.call_args_list)
+    
+    def test_highlight_pattern_integration(self, temp_git_repo):
+        grepper = GitGrepper(temp_git_repo)
+        
+        result = grepper.highlight_pattern("Added feature line", "feature")
+        expected = f"Added {Colors.YELLOW}{Colors.BOLD}feature{Colors.RESET} line"
+        assert result == expected
+    
+    def test_format_diff_line_integration(self, temp_git_repo):
+        grepper = GitGrepper(temp_git_repo)
+        
+        result = grepper.format_diff_line("+Added feature line", "feature")
+        expected = f"{Colors.GREEN}+Added {Colors.YELLOW}{Colors.BOLD}feature{Colors.RESET}{Colors.GREEN} line{Colors.RESET}"
+        assert result == expected
